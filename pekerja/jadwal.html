@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1F7A4D">
+  <title>Jadwal Kerja — KuliPay</title>
+  <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/css/style.css?v=3">
+</head>
+<body data-role="pekerja">
+  <div class="app">
+    <header class="appbar" data-title="Jadwal Kerja" data-back="beranda.html" data-role="Pekerja"></header>
+
+    <main class="screen">
+      <p class="sub" id="subtitle">Pekan 7–13 November · Pemberi kerja: Pak Dedi</p>
+
+      <div class="stack stack--sm" id="daftar-hari"></div>
+
+      <section class="card row">
+        <span class="h3">Total pekan ini</span>
+        <span class="h3 money-green" id="total">Rp540.000</span>
+      </section>
+
+      <p class="footer-note">Hari yang tidak ditandai tidak dihitung. Catatan ini diisi oleh pemberi kerja.</p>
+    </main>
+
+    <nav class="tabbar" data-active="beranda"></nav>
+  </div>
+
+  <script src="../assets/js/store.js?v=4"></script>
+  <script src="../assets/js/ui.js?v=2"></script>
+  <script>
+    (function () {
+      var jadwal = KP.jadwalSaya();
+      var tarif = KP.tarifSaya();
+      var terhubung = KP.terhubung();
+      var total = 0;
+      var daftar = document.getElementById('daftar-hari');
+
+      document.getElementById('subtitle').textContent = KP.pekanLabel() +
+        ' · Pemberi kerja: ' + (terhubung ? KP.state.pemberi.nama : 'belum terhubung');
+
+      if (!terhubung) {
+        daftar.innerHTML =
+          '<div class="empty">' +
+            '<svg class="icon" aria-hidden="true"><use href="#ic-users"></use></svg>' +
+            '<strong>Belum terhubung</strong>' +
+            '<p>Minta pemberi kerja menambahkan nomor HP kamu. Jadwal akan muncul otomatis setelah nomornya cocok.</p>' +
+            '<a class="btn btn--soft" href="profil.html">Cek nomor HP saya</a>' +
+          '</div>';
+      } else if (!jadwal.length) {
+        daftar.innerHTML =
+          '<div class="empty">' +
+            '<svg class="icon" aria-hidden="true"><use href="#ic-calendar"></use></svg>' +
+            '<strong>Belum ada jadwal</strong>' +
+            '<p>Pemberi kerja belum mencatat hari kerja untuk pekan ini.</p>' +
+          '</div>';
+      } else {
+        daftar.innerHTML = jadwal.map(function (d) {
+          var upah = d.kerja ? tarif : 0;
+          total += upah;
+          return '<div class="day' + (d.kerja ? '' : ' day--off') + '">' +
+            '<div class="d-name">' + d.hari + '</div>' +
+            '<div class="d-date"><b>' + d.tanggal + '</b>' + (d.kerja ? 'Bekerja' : 'Tidak ada kerja') + '</div>' +
+            '<div class="d-amt">' + KP.rupiah(upah) + '</div>' +
+          '</div>';
+        }).join('');
+      }
+
+      document.getElementById('total').textContent = KP.rupiah(total);
+    })();
+  </script>
+</body>
+</html>

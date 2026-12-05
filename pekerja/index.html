@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1F7A4D">
+  <title>Daftar Pekerja — KuliPay</title>
+  <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/css/style.css?v=3">
+</head>
+<body data-role="pekerja">
+  <div class="app">
+    <main class="screen auth">
+      <div class="auth-head">
+        <img src="../assets/img/logo.svg" alt="Logo KuliPay">
+        <h1>KuliPay</h1>
+        <p>Dompet, tabungan, dan catatan upah untuk pekerja harian</p>
+      </div>
+
+      <section class="card card--green-soft" id="lanjut-card" hidden>
+        <p class="h3" id="lanjut-nama">Lanjut sebagai Pak Slamet</p>
+        <p class="sub" id="lanjut-hp">0812 3456 7890</p>
+        <button class="btn btn--primary" id="lanjut-masuk" style="margin-top:12px">Masuk</button>
+        <p class="small" style="margin-top:10px">Bukan akun ini? Lanjutkan pendaftaran di bawah untuk memakai akun lain.</p>
+      </section>
+
+      <div class="steps" aria-hidden="true">
+        <span class="on"></span><span></span><span></span><span></span>
+      </div>
+      <p class="small center" id="step-label" style="margin-bottom:18px">Langkah 1 dari 4 · Nomor HP</p>
+
+      <!-- Langkah 1: Nomor HP -->
+      <section class="step active" id="step-1">
+        <div class="field">
+          <label for="hp">Nomor HP</label>
+          <input class="input" id="hp" type="tel" inputmode="tel" autocomplete="tel" maxlength="13">
+        </div>
+        <button class="btn btn--primary" id="ke-otp">Kirim kode OTP</button>
+        <p class="hint hint--center">Cukup nomor HP dulu. Nama dan peran akun diisi di langkah berikutnya.</p>
+      </section>
+
+      <!-- Langkah 2: OTP -->
+      <section class="step" id="step-2">
+        <h2 class="h2 center">Masukkan kode OTP</h2>
+        <p class="sub center">Kami mengirim 6 angka ke <b id="hp-label">0812 3456 7890</b></p>
+        <div class="otp" id="otp">
+          <input type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Angka OTP ke-1">
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Angka OTP ke-2">
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Angka OTP ke-3">
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Angka OTP ke-4">
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Angka OTP ke-5">
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Angka OTP ke-6">
+        </div>
+        <button class="btn btn--primary" id="verifikasi">Verifikasi</button>
+        <p class="hint hint--center">Belum menerima kode? <button class="link-btn" id="kirim-ulang" disabled>Kirim ulang (60)</button></p>
+        <button class="link-btn" id="ubah-hp" style="align-self:center">Ubah nomor</button>
+      </section>
+
+      <!-- Langkah 3: Identitas -->
+      <section class="step" id="step-3">
+        <h2 class="h2">Siapa nama kamu?</h2>
+        <p class="sub">Nama ini tampil di catatan upah dan diterima pemberi kerja.</p>
+        <div class="field">
+          <label for="nama">Nama lengkap</label>
+          <input class="input" id="nama" autocomplete="name" placeholder="Nama lengkap">
+        </div>
+        <div class="field">
+          <label for="panggilan">Nama panggilan (opsional)</label>
+          <input class="input" id="panggilan" placeholder="Nama panggilan">
+        </div>
+        <button class="btn btn--primary" id="ke-peran">Lanjut</button>
+        <p class="hint hint--center">Nama ini dipakai untuk catatan upah dan dikenali pemberi kerja.</p>
+      </section>
+
+      <!-- Langkah 4: Peran -->
+      <section class="step" id="step-4">
+        <h2 class="h2">Pilih peran akun</h2>
+        <p class="sub">Kamu bisa memakai KuliPay sebagai pekerja atau pemberi kerja.</p>
+
+        <button class="role-card selected" data-peran="pekerja" aria-pressed="true">
+          <svg class="icon" aria-hidden="true"><use href="#ic-user"></use></svg>
+          <span>
+            <strong>Pekerja harian</strong>
+            <span class="sub">Menerima dan mencatat upah, menabung, mengirim uang.</span>
+          </span>
+        </button>
+
+        <button class="role-card" data-peran="pemberi" aria-pressed="false">
+          <svg class="icon" aria-hidden="true"><use href="#ic-users"></use></svg>
+          <span>
+            <strong>Pemberi kerja</strong>
+            <span class="sub">Mencatat hari kerja, membayar upah, dan membukukan usaha.</span>
+          </span>
+        </button>
+
+        <div class="notice" id="peran-note">
+          <svg class="icon" aria-hidden="true"><use href="#ic-info"></use></svg>
+          <span>Akun pemberi kerja memakai aplikasi terpisah agar tampilannya lebih sederhana.</span>
+        </div>
+
+        <button class="btn btn--primary" id="masuk">Masuk sebagai pekerja</button>
+      </section>
+
+      <p class="auth-foot">Data disimpan di perangkat ini. <a class="link-btn" href="../index.html">Kembali</a></p>
+    </main>
+  </div>
+
+  <script src="../assets/js/store.js?v=4"></script>
+  <script src="../assets/js/ui.js?v=2"></script>
+  <script>
+    (function () {
+      var step = 1;
+      var role = 'pekerja';
+      var timer = null;
+      var sisa = 60;
+
+      var labels = ['Nomor HP', 'Kode OTP', 'Identitas diri', 'Pilih peran'];
+
+      function go(n) {
+        step = n;
+        KP.ui.qsa('.step').forEach(function (el, i) {
+          el.classList.toggle('active', i === n - 1);
+        });
+        KP.ui.qsa('.steps span').forEach(function (el, i) {
+          el.classList.toggle('on', i === n - 1);
+          el.classList.toggle('done', i < n - 1);
+        });
+        document.getElementById('step-label').textContent =
+          'Langkah ' + n + ' dari 4 · ' + labels[n - 1];
+        window.scrollTo(0, 0);
+        if (n === 2) {
+          startTimer();
+          setTimeout(function () { document.querySelector('#otp input').focus(); }, 80);
+        }
+      }
+
+      function startTimer() {
+        clearInterval(timer);
+        sisa = 60;
+        var btn = document.getElementById('kirim-ulang');
+        btn.disabled = true;
+        btn.textContent = 'Kirim ulang (60)';
+        timer = setInterval(function () {
+          sisa--;
+          if (sisa <= 0) {
+            clearInterval(timer);
+            btn.disabled = false;
+            btn.textContent = 'Kirim ulang';
+          } else {
+            btn.textContent = 'Kirim ulang (' + sisa + ')';
+          }
+        }, 1000);
+      }
+
+      function digits(input) {
+        input.addEventListener('input', function () {
+          input.value = input.value.replace(/[^\d]/g, '');
+        });
+      }
+
+      /* ---------- Langkah 1 ---------- */
+      var hp = document.getElementById('hp');
+      digits(hp);
+
+      var p = KP.data;
+      var namaInput = document.getElementById('nama');
+      var panggilanInput = document.getElementById('panggilan');
+      var lanjutCard = document.getElementById('lanjut-card');
+
+      if (KP.mode === 'contoh') {
+        hp.value = p.hp || '';
+        namaInput.value = p.nama || '';
+      }
+
+      if (p.terdaftar && p.nama) {
+        lanjutCard.hidden = false;
+        document.getElementById('lanjut-nama').textContent = 'Lanjut sebagai ' + p.nama;
+        document.getElementById('lanjut-hp').textContent = p.hp || '';
+        document.getElementById('lanjut-masuk').addEventListener('click', function () {
+          p.masuk = true;
+          KP.save();
+          window.location.href = 'beranda.html';
+        });
+      }
+
+      document.getElementById('ke-otp').addEventListener('click', function () {
+        var value = hp.value.replace(/\D/g, '');
+        if (value.length < 10 || value.length > 13) {
+          KP.ui.toast('Nomor HP harus 10–13 angka');
+          hp.focus();
+          return;
+        }
+        if (KP.state.pemberi.terdaftar &&
+            KP.normHp(value) === KP.normHp(KP.state.pemberi.hp)) {
+          KP.ui.toast('Nomor ini dipakai akun pemberi kerja. Pakai nomor lain.');
+          hp.focus();
+          return;
+        }
+        document.getElementById('hp-label').textContent = hp.value;
+        KP.ui.toast('Kode OTP dikirim ke ' + hp.value);
+        go(2);
+      });
+
+      /* ---------- Langkah 2: OTP ---------- */
+      var otpInputs = KP.ui.qsa('#otp input');
+      otpInputs.forEach(function (inp, idx) {
+        inp.addEventListener('input', function () {
+          inp.value = inp.value.replace(/\D/g, '').slice(-1);
+          if (inp.value && idx < otpInputs.length - 1) otpInputs[idx + 1].focus();
+        });
+        inp.addEventListener('keydown', function (e) {
+          if (e.key === 'Backspace' && !inp.value && idx > 0) otpInputs[idx - 1].focus();
+          if (e.key === 'Enter') document.getElementById('verifikasi').click();
+        });
+      });
+
+      otpInputs[0].addEventListener('paste', function (e) {
+        e.preventDefault();
+        var teks = (e.clipboardData || window.clipboardData).getData('text') || '';
+        var digit = teks.replace(/\D/g, '').slice(0, 6).split('');
+        digit.forEach(function (d, i) { if (otpInputs[i]) otpInputs[i].value = d; });
+        otpInputs[Math.min(digit.length, 5)].focus();
+      });
+
+      document.getElementById('verifikasi').addEventListener('click', function () {
+        var value = otpInputs.map(function (x) { return x.value; }).join('');
+        if (value.length !== 6) {
+          KP.ui.toast('Masukkan 6 angka kode OTP');
+          return;
+        }
+        clearInterval(timer);
+        go(3);
+      });
+
+      document.getElementById('kirim-ulang').addEventListener('click', function () {
+        KP.ui.toast('Kode OTP baru sudah dikirim');
+        startTimer();
+      });
+
+      document.getElementById('ubah-hp').addEventListener('click', function () {
+        clearInterval(timer);
+        go(1);
+        hp.focus();
+      });
+
+      /* ---------- Langkah 3 ---------- */
+      document.getElementById('ke-peran').addEventListener('click', function () {
+        var nama = document.getElementById('nama').value.trim();
+        if (nama.length < 2) {
+          KP.ui.toast('Isi nama kamu dulu');
+          document.getElementById('nama').focus();
+          return;
+        }
+        go(4);
+      });
+
+      /* ---------- Langkah 4 ---------- */
+      var roleCards = KP.ui.qsa('.role-card');
+      var masuk = document.getElementById('masuk');
+      var note = document.getElementById('peran-note');
+
+      roleCards.forEach(function (card) {
+        card.addEventListener('click', function () {
+          role = card.dataset.peran;
+          roleCards.forEach(function (c) {
+            var on = c === card;
+            c.classList.toggle('selected', on);
+            c.setAttribute('aria-pressed', on ? 'true' : 'false');
+          });
+          if (role === 'pekerja') {
+            masuk.textContent = 'Masuk sebagai pekerja';
+            note.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#ic-info"></use></svg>' +
+              '<span>Akun pemberi kerja memakai aplikasi terpisah agar tampilannya lebih sederhana.</span>';
+          } else {
+            masuk.textContent = 'Buka aplikasi pemberi kerja';
+            note.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#ic-info"></use></svg>' +
+              '<span>Kamu akan diarahkan ke aplikasi pemberi kerja. Data yang sama tetap dipakai.</span>';
+          }
+        });
+      });
+
+      masuk.addEventListener('click', function () {
+        if (role === 'pemberi') {
+          window.location.href = '../pemberi-kerja/index.html';
+          return;
+        }
+        var nama = namaInput.value.trim();
+        if (nama.length < 2) {
+          KP.ui.toast('Isi nama kamu dulu');
+          namaInput.focus();
+          return;
+        }
+        KP.state.pekerja.nama = nama;
+        KP.state.pekerja.panggilan = panggilanInput.value.trim();
+        KP.state.pekerja.hp = hp.value;
+        KP.state.pekerja.terdaftar = true;
+        KP.state.pekerja.masuk = true;
+        KP.save();
+        window.location.href = 'beranda.html';
+      });
+    })();
+  </script>
+</body>
+</html>

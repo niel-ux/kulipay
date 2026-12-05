@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1F7A4D">
+  <title>Pembukuan Usaha — KuliPay</title>
+  <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/css/style.css?v=3">
+</head>
+<body data-role="pemberi">
+  <div class="app">
+    <header class="appbar" data-title="Pembukuan Usaha" data-back="beranda.html" data-role="Pemberi kerja"></header>
+
+    <main class="screen">
+      <section class="card card--brown-solid">
+        <p class="sub" style="color:rgba(255,255,255,.8)">Laba sederhana pekan ini</p>
+        <p class="saldo-amount" id="laba" style="color:var(--white);font-size:38px;margin:4px 0 2px">Rp1.030.000</p>
+        <p class="sub" id="margin" style="color:rgba(255,255,255,.8)">Margin 22,9% dari pendapatan</p>
+      </section>
+
+      <div id="info-pembukuan"></div>
+
+      <section class="card">
+        <div class="kv">
+          <div class="kv-row">
+            <span id="label-pendapatan">Pendapatan renovasi rumah</span>
+            <span class="money-green" id="nilai-pendapatan">Rp4.500.000</span>
+          </div>
+          <div class="kv-row">
+            <span>Biaya bahan</span>
+            <span class="money-red" id="nilai-bahan">− Rp1.850.000</span>
+          </div>
+          <div class="kv-row">
+            <span id="label-upah">Upah tiga pekerja</span>
+            <span class="money-red" id="nilai-upah">− Rp1.620.000</span>
+          </div>
+          <div class="kv-row" id="baris-lain" hidden>
+            <span>Biaya lain</span>
+            <span class="money-red" id="nilai-lain">− Rp0</span>
+          </div>
+          <div class="kv-row" style="border-top:2px solid var(--border);border-bottom:0;font-weight:800">
+            <span>Total pengeluaran</span>
+            <span id="nilai-pengeluaran">Rp3.470.000</span>
+          </div>
+        </div>
+      </section>
+
+      <div id="catatan-lain"></div>
+
+      <p class="small">Upah yang kamu bayar otomatis masuk biaya upah. Tidak perlu mencatat dua kali. Belum termasuk upahmu sendiri dan biaya lain.</p>
+
+      <button class="btn btn--outline" id="catat">
+        <svg class="icon" aria-hidden="true"><use href="#ic-plus"></use></svg>
+        Catat penjualan atau biaya
+      </button>
+
+    </main>
+
+    <nav class="tabbar" data-active="beranda"></nav>
+  </div>
+
+  <script src="../assets/js/store.js?v=4"></script>
+  <script src="../assets/js/ui.js?v=2"></script>
+  <script>
+    (function () {
+      var p = KP.data;
+      var ANGKA = ['nol', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'delapan', 'sembilan'];
+
+      function labelUpah(n) {
+        if (!n) return 'Upah pekerja';
+        return 'Upah ' + (ANGKA[n] || n) + ' pekerja';
+      }
+
+      function render() {
+        var b = KP.pembukuan();
+
+        document.getElementById('laba').textContent = KP.rupiah(b.laba);
+        document.getElementById('margin').textContent = b.pendapatan > 0
+          ? 'Margin ' + KP.persen(b.margin) + ' dari pendapatan'
+          : 'Belum ada pendapatan dicatat';
+
+        var info = document.getElementById('info-pembukuan');
+        if (b.pendapatan === 0) {
+          info.innerHTML =
+            '<div class="notice">' +
+              '<svg class="icon" aria-hidden="true"><use href="#ic-info"></use></svg>' +
+              '<span><strong>Mulai dari pendapatan proyek.</strong> Catat penjualan atau termin yang sudah diterima. ' +
+                'Upah yang sudah dibayar otomatis masuk biaya, jadi laba langsung terlihat.</span>' +
+            '</div>';
+        } else {
+          info.innerHTML = '';
+        }
+        document.getElementById('label-pendapatan').textContent =
+          'Pendapatan proyek ' + (p.usaha || 'usaha').toLowerCase();
+        document.getElementById('nilai-pendapatan').textContent = KP.rupiah(b.pendapatan);
+        document.getElementById('nilai-bahan').textContent = '− ' + KP.rupiah(b.bahan);
+        document.getElementById('label-upah').textContent = labelUpah(p.pekerja.length);
+        document.getElementById('nilai-upah').textContent = '− ' + KP.rupiah(b.upah);
+        document.getElementById('nilai-pengeluaran').textContent = KP.rupiah(b.totalPengeluaran);
+
+        var barisLain = document.getElementById('baris-lain');
+        barisLain.hidden = b.lain <= 0;
+        document.getElementById('nilai-lain').textContent = '− ' + KP.rupiah(b.lain);
+
+        renderCatatan();
+      }
+
+      function renderCatatan() {
+        var el = document.getElementById('catatan-lain');
+        var items = p.pembukuan.items || [];
+        if (!items.length) {
+          el.innerHTML = '';
+          return;
+        }
+        var label = { penjualan: 'Penjualan', bahan: 'Biaya bahan', lain: 'Biaya lain' };
+        el.innerHTML =
+          '<section class="card">' +
+            '<p class="h3">Catatan tambahan</p>' +
+            '<div class="list" style="margin-top:12px;background:#fff">' +
+              items.map(function (it) {
+                var masuk = it.tipe === 'penjualan';
+                return '<div class="list-item">' +
+                  '<div class="grow"><strong>' + it.ket + '</strong>' +
+                    '<span class="sub">' + label[it.tipe] + '</span></div>' +
+                  '<span class="amount ' + (masuk ? 'money-green' : 'money-red') + '">' +
+                    (masuk ? '+' : '−') + ' ' + KP.rupiah(it.nominal) + '</span>' +
+                  '<button class="icon-btn" style="width:36px;height:36px" data-hapus="' + it.id + '" ' +
+                    'aria-label="Hapus catatan ' + it.ket + '">' +
+                    '<svg class="icon icon--sm" aria-hidden="true"><use href="#ic-x"></use></svg>' +
+                  '</button>' +
+                '</div>';
+              }).join('') +
+            '</div>' +
+          '</section>';
+
+        KP.ui.qsa('[data-hapus]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            p.pembukuan.items = p.pembukuan.items.filter(function (x) {
+              return x.id !== btn.dataset.hapus;
+            });
+            KP.save();
+            render();
+            KP.ui.toast('Catatan dihapus');
+          });
+        });
+      }
+
+      document.getElementById('catat').addEventListener('click', function () {
+        KP.ui.sheet({
+          title: 'Catat penjualan atau biaya',
+          desc: 'Catatan ini langsung masuk ke laba sederhana.',
+          body:
+            '<div class="field"><label for="tipe">Jenis catatan</label>' +
+            '<select class="input" id="tipe">' +
+              '<option value="penjualan">Penjualan</option>' +
+              '<option value="bahan">Biaya bahan</option>' +
+              '<option value="lain">Biaya lain</option>' +
+            '</select></div>' +
+            '<div class="field"><label for="ket">Keterangan</label>' +
+            '<input class="input" id="ket" placeholder="Mis. jual sisa keramik"></div>' +
+            '<div class="field"><label for="nominal">Nominal (Rp)</label>' +
+            '<input class="input" id="nominal" inputmode="numeric" placeholder="150000"></div>',
+          primary: 'Simpan catatan',
+          secondary: 'Batal',
+          onMount: function (overlay) {
+            KP.ui.digitsOnly(overlay.querySelector('#nominal'));
+          },
+          onPrimary: function (overlay, close) {
+            var tipe = overlay.querySelector('#tipe').value;
+            var ket = overlay.querySelector('#ket').value.trim();
+            var nominal = Number(overlay.querySelector('#nominal').value.replace(/\D/g, ''));
+            if (ket.length < 2) {
+              KP.ui.toast('Isi keterangan dulu');
+              return;
+            }
+            if (!nominal) {
+              KP.ui.toast('Isi nominal dulu');
+              return;
+            }
+            p.pembukuan.items.push({
+              id: 'i' + Date.now(),
+              tipe: tipe,
+              ket: ket,
+              nominal: nominal
+            });
+            KP.save();
+            close();
+            render();
+            KP.ui.toast('Catatan "' + ket + '" disimpan');
+          }
+        });
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

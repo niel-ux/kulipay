@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1F7A4D">
+  <title>Beranda — KuliPay Pemberi Kerja</title>
+  <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/css/style.css?v=3">
+</head>
+<body data-role="pemberi">
+  <div class="app">
+    <header class="appbar" data-title="Beranda" data-role="Pemberi kerja"></header>
+
+    <main class="screen">
+      <section class="card card--green saldo-card">
+        <p class="saldo-greet">Halo, <span id="greet">Pak Dedi</span></p>
+        <p class="saldo-amount" id="saldo">Rp2.650.000</p>
+        <p class="saldo-label">Saldo dompet</p>
+        <div class="saldo-inner">
+          <span>Upah pekan ini</span>
+          <span id="upah-pekan">Rp1.620.000</span>
+        </div>
+        <a class="saldo-more" href="riwayat.html">
+          <span>Riwayat transaksi</span>
+          <svg class="icon" aria-hidden="true"><use href="#ic-right"></use></svg>
+        </a>
+      </section>
+
+      <button class="btn btn--outline" id="bacakan">
+        <svg class="icon" aria-hidden="true"><use href="#ic-speaker"></use></svg>
+        Bacakan saldo
+      </button>
+
+      <nav class="quick" aria-label="Menu cepat">
+        <a href="jadwal.html">
+          <svg class="icon" aria-hidden="true"><use href="#ic-calendar"></use></svg>
+          Jadwal Kerja
+        </a>
+        <a href="bayar-upah.html">
+          <svg class="icon" aria-hidden="true"><use href="#ic-wallet"></use></svg>
+          Bayar Upah
+        </a>
+        <a href="pembukuan.html">
+          <svg class="icon" aria-hidden="true"><use href="#ic-receipt"></use></svg>
+          Pembukuan
+        </a>
+        <a href="kirim.html">
+          <svg class="icon" aria-hidden="true"><use href="#ic-send"></use></svg>
+          Kirim
+        </a>
+      </nav>
+
+      <a class="btn btn--outline" href="agen.html">
+        <svg class="icon" aria-hidden="true"><use href="#ic-pin"></use></svg>
+        Setor / tarik tunai di agen
+      </a>
+
+      <div id="pekan-slot"></div>
+
+      <a class="soft-hero" href="profil.html">
+        <svg class="icon" aria-hidden="true"><use href="#ic-user"></use></svg>
+        <span class="grow">
+          <strong>Profil &amp; pengaturan</strong>
+          <span class="sub">Data usaha, keamanan, aksesibilitas</span>
+        </span>
+        <svg class="icon" aria-hidden="true"><use href="#ic-right"></use></svg>
+      </a>
+    </main>
+
+    <nav class="tabbar" data-active="beranda"></nav>
+  </div>
+
+  <script src="../assets/js/store.js?v=4"></script>
+  <script src="../assets/js/ui.js?v=2"></script>
+  <script>
+    (function () {
+      var p = KP.data;
+      var total = KP.totalUpahPekan();
+      var belum = KP.pekerjaBelumDibayar();
+      var jumlahPekerja = p.pekerja.length;
+      var semuaDibayar = jumlahPekerja > 0 && belum.length === 0;
+      var diterima = p.pekerja.filter(function (w) { return w.diterima; }).length;
+      var terhubung = KP.pekerjaTerhubung();
+      var slot = document.getElementById('pekan-slot');
+
+      document.getElementById('greet').textContent = p.nama || 'kamu';
+      document.getElementById('saldo').textContent = KP.rupiah(p.saldo);
+      document.getElementById('upah-pekan').textContent = semuaDibayar ? 'Sudah dibayar' : KP.rupiah(total);
+
+      if (!jumlahPekerja) {
+        slot.innerHTML =
+          '<div class="empty">' +
+            '<svg class="icon" aria-hidden="true"><use href="#ic-users"></use></svg>' +
+            '<strong>Belum ada pekerja</strong>' +
+            '<p>Tambahkan pekerja pertama dengan nama, nomor HP, dan upah per hari. ' +
+              'Kalau nomor HP-nya sama dengan akun pekerja, keduanya langsung terhubung.</p>' +
+            '<a class="btn btn--soft" href="jadwal.html">Tambah pekerja pertama</a>' +
+          '</div>';
+      } else {
+        var info = '';
+        if (semuaDibayar) {
+          info = 'Semua upah pekan ini sudah dibayar. ' +
+            (diterima ? diterima + ' dari ' + jumlahPekerja + ' pekerja sudah mengonfirmasi.' : 'Menunggu konfirmasi pekerja.');
+        } else if (belum.length < jumlahPekerja) {
+          var sisa = belum.reduce(function (s, w) { return s + KP.upahPekerja(w); }, 0);
+          info = (jumlahPekerja - belum.length) + ' dari ' + jumlahPekerja +
+            ' pekerja sudah dibayar. Sisa ' + KP.rupiah(sisa) + '.';
+        } else {
+          var hari = p.pekerja.map(function (w) { return KP.hariKerja(w); });
+          var seragam = hari.every(function (h) { return h === hari[0]; });
+          info = seragam
+            ? jumlahPekerja + ' pekerja, masing-masing ' + hari[0] + ' hari kerja.'
+            : jumlahPekerja + ' pekerja · ' + hari.reduce(function (a, b) { return a + b; }, 0) + ' hari kerja tercatat.';
+        }
+        if (terhubung < jumlahPekerja) {
+          info += ' ' + terhubung + ' dari ' + jumlahPekerja + ' terhubung ke akun KuliPay.';
+        }
+
+        slot.innerHTML =
+          '<section class="card">' +
+            '<p class="h3">' + KP.pekanLabel() + '</p>' +
+            '<p class="sub" id="pekan-info">' + info + '</p>' +
+          '</section>';
+      }
+
+      function teksBacaan() {
+        var teks = 'Halo ' + (p.nama || 'kamu') + '. Saldo dompet kamu ' + KP.rupiah(p.saldo) + '. ';
+        if (!jumlahPekerja) {
+          teks += 'Belum ada pekerja. Tambahkan pekerja pertama di menu Jadwal Kerja.';
+        } else if (semuaDibayar) {
+          teks += 'Semua upah pekan ini sudah dibayar. ' +
+            (diterima ? diterima + ' pekerja sudah mengonfirmasi.' : 'Menunggu konfirmasi pekerja.');
+        } else {
+          teks += 'Upah pekan ini ' + KP.rupiah(total) + ' untuk ' + jumlahPekerja + ' pekerja.';
+        }
+        return teks;
+      }
+
+      document.getElementById('bacakan').addEventListener('click', function () {
+        KP.ui.speak(teksBacaan());
+      });
+
+      if (KP.state.pengaturan && KP.state.pengaturan.bacakanOtomatis) {
+        setTimeout(function () { KP.ui.speak(teksBacaan()); }, 500);
+      }
+    })();
+  </script>
+</body>
+</html>

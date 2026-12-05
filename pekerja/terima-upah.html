@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1F7A4D">
+  <title>Terima Upah — KuliPay</title>
+  <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/css/style.css?v=3">
+</head>
+<body data-role="pekerja">
+  <div class="app">
+    <header class="appbar" data-title="Terima Upah" data-back="beranda.html" data-role="Pekerja"></header>
+
+    <main class="screen" id="content"></main>
+
+    <nav class="tabbar" data-active="beranda"></nav>
+  </div>
+
+  <script src="../assets/js/store.js?v=4"></script>
+  <script src="../assets/js/ui.js?v=2"></script>
+  <script>
+    (function () {
+      var p = KP.data;
+      var content = document.getElementById('content');
+      var lastTx = null;
+
+      function u() { return KP.upahSaya(); }
+
+      function tanggalKerja() {
+        return KP.jadwalSaya().filter(function (d) { return d.kerja; })
+          .map(function (d) {
+            return (d.hari ? d.hari + ' ' : '') + d.tanggal;
+          });
+      }
+
+      function chipTanggal() {
+        var daftar = tanggalKerja();
+        if (!daftar.length) return '';
+        return '<div class="date-chips">' + daftar.map(function (t) {
+          return '<span class="date-chip">' + t + '</span>';
+        }).join('') + '</div>';
+      }
+
+      function metodeTeks(up) {
+        return up.metode ? KP.metodeLabel(up.metode) : 'Saldo KuliPay';
+      }
+
+      function besar(nominal) {
+        return '<p class="saldo-amount" style="font-size:40px;letter-spacing:-1.4px;margin:8px 0 2px">' +
+          KP.rupiah(nominal) + '</p>';
+      }
+
+      function renderKonfirmasi() {
+        var up = u();
+        var tarif = KP.rupiah(up.tarif);
+        var dikirim = up.status === 'dibayar';
+        var waktu = up.dibayarPada ? KP.waktu(up.dibayarPada) : '';
+        content.innerHTML =
+          '<section class="card">' +
+            '<span class="pill pill--brown">' +
+              '<svg class="icon" aria-hidden="true"><use href="#ic-' + (dikirim ? 'send' : 'clock') + '"></use></svg> ' +
+              (dikirim ? 'Upah dikirim · cek dulu' : 'Menunggu konfirmasi') +
+            '</span>' +
+            besar(up.nominal) +
+            '<p class="sub">Dari ' + up.dari + ' · ' + up.hari + ' hari kerja × ' + tarif + '</p>' +
+            (dikirim
+              ? '<p class="small" style="margin-top:6px">' +
+                  (waktu ? 'Dikirim ' + waktu : 'Sudah dikirim') +
+                  ' · ' + metodeTeks(up) + '</p>'
+              : '') +
+          '</section>' +
+
+          '<section class="card">' +
+            '<p class="h3">Hari yang dihitung</p>' +
+            '<p class="small" style="margin:4px 0 10px">' + up.hari + ' hari × ' + tarif + '</p>' +
+            chipTanggal() +
+          '</section>' +
+
+          ((up.ref || up.catatan)
+            ? '<section class="card">' +
+                '<div class="kv">' +
+                  (up.ref ? '<div class="kv-row"><span>Referensi</span><span>' + KP.ui.esc(up.ref) + '</span></div>' : '') +
+                  '<div class="kv-row"><span>Metode</span><span>' + metodeTeks(up) + '</span></div>' +
+                  (up.catatan
+                    ? '<div class="kv-row"><span>Catatan</span><span>' + KP.ui.esc(up.catatan) + '</span></div>'
+                    : '') +
+                '</div>' +
+              '</section>'
+            : '') +
+
+          '<p class="h3">Periksa jumlah hari dan nominalnya.</p>' +
+          '<div class="btn-row">' +
+            '<button class="btn btn--primary" id="cocok">' +
+              '<svg class="icon" aria-hidden="true"><use href="#ic-check"></use></svg> Cocok' +
+            '</button>' +
+            '<button class="btn btn--danger" id="selisih">' +
+              '<svg class="icon" aria-hidden="true"><use href="#ic-x"></use></svg> Ada selisih' +
+            '</button>' +
+          '</div>' +
+          '<div class="notice">' +
+            '<svg class="icon" aria-hidden="true"><use href="#ic-info"></use></svg>' +
+            '<span>Setelah kamu tekan <strong>Cocok</strong>, upah masuk ke saldo dan sebagian otomatis disisihkan ke tabungan. ' +
+              'Pemberi kerja melihat status <strong>Diterima</strong>.</span>' +
+          '</div>';
+
+        document.getElementById('cocok').addEventListener('click', konfirmasi);
+        document.getElementById('selisih').addEventListener('click', renderFormSelisih);
+      }
+
+      function konfirmasi() {
+        var up = u();
+        if (up.status !== 'dibayar') return;
+
+        var now = new Date();
+        var sisih = 0;
+        var nominal = up.nominal;
+
+        if (KP.mode === 'contoh') {
+          var uu = KP.state.pekerja.upah;
+          uu.status = 'terkonfirmasi';
+          uu.diterimaPada = now.toISOString();
+          p.saldo += uu.nominal;
+          nominal = uu.nominal;
+          if (p.tabungan.auto && p.tabungan.targets[0]) {
+            sisih = Math.round(uu.nominal * p.tabungan.persen / 100);
+            p.tabungan.targets[0].terkumpul += sisih;
+          }
+          uu.sisih = sisih;
+          var wp = KP.pekerjaSaya();
+          if (wp) {
+            wp.dibayar = true;
+            wp.diterima = true;
+            wp.dibayarTotal = uu.nominal;
+            wp.diterimaPada = now.toISOString();
+          }
+        } else {
+          var w = KP.pekerjaSaya();
+          if (!w || !w.dibayar || w.diterima) return;
+          w.diterima = true;
+          w.diterimaPada = now.toISOString();
+          p.saldo += up.nominal;
+          if (p.tabungan.auto) {
+            if (!p.tabungan.targets.length) {
+              p.tabungan.targets.push({
+                id: 'darurat', nama: 'Dana Darurat', target: 1500000, terkumpul: 0
+              });
+            }
+            sisih = Math.round(up.nominal * p.tabungan.persen / 100);
+            p.tabungan.targets[0].terkumpul += sisih;
+          }
+        }
+
+        var extra = {
+          pengirim: up.dari,
+          metode: metodeTeks(up),
+          status: 'Diterima',
+          catatan: up.catatan || ''
+        };
+        if (up.ref) extra.ref = up.ref;
+        lastTx = KP.catatTransaksi('pekerja', 'masuk', 'Upah dari ' + up.dari, nominal, extra);
+
+        if (up.ref) {
+          (KP.state.pemberi.transaksi || []).forEach(function (t) {
+            if (t.tipe === 'keluar' && t.ref === up.ref) {
+              t.status = 'Diterima';
+              t.diterimaPada = now.toISOString();
+            }
+          });
+        }
+
+        KP.save();
+        KP.ui.toast('Upah terkonfirmasi dan masuk ke saldo');
+        renderSukses(sisih);
+      }
+
+      function renderSukses(sisih) {
+        var up = u();
+        var tarif = KP.rupiah(up.tarif);
+        if (typeof sisih !== 'number') {
+          sisih = (p.tabungan.auto && p.tabungan.targets[0])
+            ? Math.round(up.nominal * p.tabungan.persen / 100) : 0;
+        }
+        var namaTarget = p.tabungan.targets[0] ? p.tabungan.targets[0].nama : 'tabungan';
+        var waktu = up.diterimaPada ? KP.waktu(up.diterimaPada) : '';
+
+        var bukti = lastTx || {
+          tipe: 'masuk',
+          judul: 'Upah dari ' + up.dari,
+          nominal: up.nominal,
+          iso: up.diterimaPada || new Date().toISOString(),
+          ref: up.ref || '',
+          pengirim: up.dari,
+          metode: metodeTeks(up),
+          status: 'Diterima',
+          catatan: up.catatan || ''
+        };
+
+        var teksBukti = 'KuliPay · ' + (up.ref || '') + '\n' +
+          'Upah diterima: ' + KP.rupiah(up.nominal) + '\n' +
+          'Dari: ' + up.dari + '\n' +
+          'Metode: ' + metodeTeks(up) + '\n' +
+          (waktu ? 'Diterima: ' + waktu : '');
+
+        content.innerHTML =
+          '<div class="hero">' +
+            '<div class="hero-check"><svg class="icon" aria-hidden="true"><use href="#ic-check"></use></svg></div>' +
+            '<h2>Terkonfirmasi</h2>' +
+            '<p>Upah pekan ini sudah masuk ke saldo dompetmu.</p>' +
+          '</div>' +
+          '<section class="card center">' +
+            besar(up.nominal) +
+            '<p class="sub">Dari ' + up.dari + ' · ' + up.hari + ' hari kerja × ' + tarif + '</p>' +
+            '<p class="small" style="margin-top:6px">' + metodeTeks(up) +
+              ' · ' + (up.ref || 'Bukti tersimpan') + '</p>' +
+          '</section>' +
+          '<section class="card">' +
+            '<p class="h3">Hari yang dihitung</p>' +
+            '<div style="margin-top:10px">' + chipTanggal() + '</div>' +
+          '</section>' +
+          (sisih > 0
+            ? '<div class="notice notice--green">' +
+                '<svg class="icon" aria-hidden="true"><use href="#ic-tabungan"></use></svg>' +
+                '<span><strong>' + KP.rupiah(sisih) + ' otomatis disisihkan</strong> ke tabungan ' +
+                namaTarget + ' (' + p.tabungan.persen + '%).</span>' +
+              '</div>'
+            : '') +
+          '<section class="card">' +
+            '<div class="kv">' +
+              '<div class="kv-row"><span>Upah ' + up.hari + ' hari</span><span>' + KP.rupiah(up.nominal) + '</span></div>' +
+              '<div class="kv-row"><span>Masuk ke saldo</span><span class="money-green">+' + KP.rupiah(up.nominal) + '</span></div>' +
+              '<div class="kv-row"><span>Disisihkan ke tabungan</span><span>' + KP.rupiah(sisih) + '</span></div>' +
+              '<div class="kv-row"><span>Metode</span><span>' + metodeTeks(up) + '</span></div>' +
+              (waktu ? '<div class="kv-row"><span>Diterima</span><span>' + waktu + '</span></div>' : '') +
+              '<div class="kv-row kv-row--total"><span>Saldo sekarang</span><span class="money-green">' + KP.rupiah(p.saldo) + '</span></div>' +
+            '</div>' +
+          '</section>' +
+          '<div class="stack">' +
+            '<a class="btn btn--primary" href="tabungan.html">' +
+              '<svg class="icon" aria-hidden="true"><use href="#ic-tabungan"></use></svg> Lihat Tabungan' +
+            '</a>' +
+            '<button class="btn btn--soft" id="lihat-bukti">' +
+              '<svg class="icon" aria-hidden="true"><use href="#ic-receipt"></use></svg> Lihat bukti upah</button>' +
+            '<button class="btn btn--soft" id="bagi-bukti">' +
+              '<svg class="icon" aria-hidden="true"><use href="#ic-chat"></use></svg> Bagikan bukti</button>' +
+            '<a class="btn btn--soft" href="riwayat.html">Lihat Riwayat</a>' +
+            '<a class="btn btn--soft" href="beranda.html">Kembali ke Beranda</a>' +
+          '</div>' +
+          '<p class="footer-note">Pemberi kerja sudah melihat status Diterima.</p>';
+
+        document.getElementById('lihat-bukti').addEventListener('click', function () {
+          KP.ui.struk(bukti);
+        });
+
+        document.getElementById('bagi-bukti').addEventListener('click', function () {
+          KP.ui.bagikan(teksBukti, 'Bukti upah KuliPay');
+        });
+      }
+
+      function renderMenungguBayar() {
+        var up = u();
+        content.innerHTML =
+          '<div class="empty">' +
+            '<svg class="icon" aria-hidden="true"><use href="#ic-clock"></use></svg>' +
+            '<strong>Menunggu dibayar</strong>' +
+            '<p>' + up.hari + ' hari kerja sudah dicatat. Upah ' + KP.rupiah(up.nominal) +
+              ' akan muncul di sini setelah ' + up.dari + ' membayar.</p>' +
+            '<a class="btn btn--soft" href="jadwal.html">Lihat jadwal kerja</a>' +
+          '</div>' +
+          '<section class="card">' +
+            '<div class="kv">' +
+              '<div class="kv-row"><span>Hari kerja</span><span>' + up.hari + ' hari</span></div>' +
+              '<div class="kv-row"><span>Upah per hari</span><span>' + KP.rupiah(up.tarif) + '</span></div>' +
+              '<div class="kv-row"><span>Perkiraan upah</span><span>' + KP.rupiah(up.nominal) + '</span></div>' +
+            '</div>' +
+            (chipTanggal() ? '<div style="margin-top:12px">' + chipTanggal() + '</div>' : '') +
+          '</section>' +
+          '<div class="notice">' +
+            '<svg class="icon" aria-hidden="true"><use href="#ic-info"></use></svg>' +
+            '<span>Tombol <strong>Cocok</strong> muncul setelah upah dikirim. Kamu tidak perlu menagih lewat chat.</span>' +
+          '</div>';
+      }
+
+      function renderFormSelisih() {
+        var up = u();
+        content.innerHTML =
+          '<section class="card">' +
+            '<p class="h3">Apa yang berbeda?</p>' +
+            '<p class="sub" style="margin-top:4px">Pilih salah satu atau tulis sendiri.</p>' +
+            '<div class="chips" id="chips" style="margin:12px 0">' +
+              '<button class="chip chip--sm" data-alasan="Jumlah hari kurang">Jumlah hari kurang</button>' +
+              '<button class="chip chip--sm" data-alasan="Nominal berbeda">Nominal berbeda</button>' +
+              '<button class="chip chip--sm" data-alasan="Tanggal salah">Tanggal salah</button>' +
+            '</div>' +
+            '<div class="field">' +
+              '<label for="hari-klaim">Menurut saya jumlah hari</label>' +
+              '<input class="input" id="hari-klaim" inputmode="numeric" value="' + up.hari + '">' +
+            '</div>' +
+            '<div class="field" style="margin-top:12px">' +
+              '<label for="alasan">Catatan untuk ' + up.dari + '</label>' +
+              '<textarea class="input" id="alasan" placeholder="Mis. hari Kamis belum dihitung"></textarea>' +
+            '</div>' +
+          '</section>' +
+          '<div class="stack">' +
+            '<button class="btn btn--primary" id="kirim-selisih">Kirim ke ' + up.dari + '</button>' +
+            '<button class="btn btn--soft" id="batal">Batal</button>' +
+          '</div>' +
+          '<div class="notice">' +
+            '<svg class="icon" aria-hidden="true"><use href="#ic-shield"></use></svg>' +
+            '<span>Status akan berubah menjadi <strong>Perlu dicek</strong>. Pemberi kerja melihat catatanmu dan bisa memperbaiki hari kerja.</span>' +
+          '</div>';
+
+        var area = document.getElementById('alasan');
+        var klaim = document.getElementById('hari-klaim');
+        KP.ui.digitsOnly(klaim);
+        KP.ui.qsa('#chips .chip').forEach(function (chip) {
+          chip.addEventListener('click', function () {
+            KP.ui.qsa('#chips .chip').forEach(function (c) { c.classList.remove('active'); });
+            chip.classList.add('active');
+            area.value = chip.dataset.alasan;
+            area.focus();
+          });
+        });
+
+        document.getElementById('batal').addEventListener('click', renderKonfirmasi);
+        document.getElementById('kirim-selisih').addEventListener('click', function () {
+          var alasan = area.value.trim();
+          if (!alasan) {
+            KP.ui.toast('Tulis dulu apa yang berbeda');
+            area.focus();
+            return;
+          }
+          var hari = Number(klaim.value.replace(/\D/g, '')) || up.hari;
+          var catatan = 'Menurut saya ' + hari + ' hari. ' + alasan;
+          if (KP.mode === 'contoh') {
+            var uu = KP.state.pekerja.upah;
+            uu.status = 'perlu-dicek';
+            uu.alasan = catatan;
+          } else {
+            var w = KP.pekerjaSaya();
+            if (!w) return;
+            w.selisih = { alasan: catatan, hari: hari, tanggal: new Date().toISOString() };
+          }
+          KP.save();
+          KP.ui.toast('Laporan selisih terkirim ke ' + up.dari);
+          renderPerluDicek();
+        });
+      }
+
+      function renderPerluDicek() {
+        var up = u();
+        content.innerHTML =
+          '<div class="hero">' +
+            '<div class="hero-check hero-check--red"><svg class="icon" aria-hidden="true"><use href="#ic-alert"></use></svg></div>' +
+            '<h2>Perlu dicek</h2>' +
+            '<p>Laporanmu sudah dikirim ke ' + up.dari + '.</p>' +
+          '</div>' +
+          '<section class="card">' +
+            '<span class="pill pill--red">' +
+              '<svg class="icon" aria-hidden="true"><use href="#ic-alert"></use></svg> Perlu dicek' +
+            '</span>' +
+            besar(up.nominal) +
+            '<p class="sub">Dari ' + up.dari + ' · ' + up.hari + ' hari kerja × ' + KP.rupiah(up.tarif) + '</p>' +
+          '</section>' +
+          '<div class="notice notice--red">' +
+            '<svg class="icon" aria-hidden="true"><use href="#ic-edit"></use></svg>' +
+            '<span><strong>Yang kamu laporkan:</strong> ' + (up.alasan || 'Ada selisih catatan.') + '</span>' +
+          '</div>' +
+          '<div class="notice">' +
+            '<svg class="icon" aria-hidden="true"><use href="#ic-info"></use></svg>' +
+            '<span>Pemberi kerja akan memeriksa catatan. Jika sudah beres, minta mereka memperbaiki hari kerja lalu bayar ulang.</span>' +
+          '</div>' +
+          '<div class="stack">' +
+            '<button class="btn btn--soft" id="tarik-laporan">Tarik laporan selisih</button>' +
+            '<a class="btn btn--primary" href="bantuan.html">' +
+              '<svg class="icon" aria-hidden="true"><use href="#ic-bantuan"></use></svg> Buka Bantuan' +
+            '</a>' +
+          '</div>';
+
+        document.getElementById('tarik-laporan').addEventListener('click', function () {
+          if (KP.mode === 'contoh') {
+            var uu = KP.state.pekerja.upah;
+            uu.status = 'dibayar';
+            uu.alasan = '';
+          } else {
+            var w = KP.pekerjaSaya();
+            if (w) w.selisih = null;
+          }
+          KP.save();
+          KP.ui.toast('Laporan selisih ditarik');
+          render();
+        });
+      }
+
+      function renderKosong() {
+        var terhubung = KP.terhubung();
+        content.innerHTML =
+          '<div class="empty">' +
+            '<svg class="icon" aria-hidden="true"><use href="#ic-' + (terhubung ? 'wallet' : 'users') + '"></use></svg>' +
+            '<strong>' + (terhubung ? 'Belum ada upah' : 'Belum terhubung') + '</strong>' +
+            '<p>' + (terhubung
+              ? 'Upah muncul setelah pemberi kerja mencatat hari kerjamu pekan ini.'
+              : 'Minta pemberi kerja menambahkan nomor HP kamu. Setelah cocok, upah akan muncul di sini.') + '</p>' +
+            '<a class="btn btn--soft" href="' + (terhubung ? 'jadwal.html' : 'profil.html') + '">' +
+              (terhubung ? 'Lihat jadwal' : 'Cek nomor HP saya') +
+            '</a>' +
+          '</div>' +
+          '<div class="notice">' +
+            '<svg class="icon" aria-hidden="true"><use href="#ic-shield"></use></svg>' +
+            '<span>Upah hanya bisa dikonfirmasi setelah pemberi kerja mengirimnya. ' +
+              'Hubungi pemberi kerja bila catatan belum muncul.</span>' +
+          '</div>';
+      }
+
+      function render() {
+        var up = u();
+        if (up.status === 'terkonfirmasi') renderSukses();
+        else if (up.status === 'perlu-dicek') renderPerluDicek();
+        else if (up.status === 'menunggu-bayar' || up.status === 'menunggu') renderMenungguBayar();
+        else if (up.status === 'dibayar') renderKonfirmasi();
+        else renderKosong();
+      }
+
+      render();
+    })();
+  </script>
+</body>
+</html>

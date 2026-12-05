@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1F7A4D">
+  <title>Tabungan — KuliPay Pemberi Kerja</title>
+  <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/css/style.css?v=3">
+</head>
+<body data-role="pemberi">
+  <div class="app">
+    <header class="appbar" data-title="Tabungan" data-role="Pemberi kerja"></header>
+
+    <main class="screen">
+      <div class="stack" id="targets"></div>
+
+      <section class="card">
+        <div class="row">
+          <div class="grow">
+            <p class="h3">Sisihkan otomatis <span id="persen-label">5%</span></p>
+            <p class="sub">dari setiap pendapatan proyek</p>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="auto" aria-label="Sisihkan otomatis dari pendapatan">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="chips" id="persen-chips" style="margin-top:14px">
+          <button class="chip chip--sm" data-p="5">5%</button>
+          <button class="chip chip--sm" data-p="10">10%</button>
+          <button class="chip chip--sm" data-p="15">15%</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <p class="h3">Perkiraan tercapai</p>
+        <p class="sub" id="estimasi" style="margin-top:4px"></p>
+        <p class="small" style="margin-top:6px">Cadangan usaha membantu membeli bahan sebelum termin dari pemilik proyek cair.</p>
+      </section>
+
+      <button class="btn btn--primary" id="buat">
+        <svg class="icon" aria-hidden="true"><use href="#ic-plus"></use></svg>
+        Buat target baru
+      </button>
+    </main>
+
+    <nav class="tabbar" data-active="tabungan"></nav>
+  </div>
+
+  <script src="../assets/js/store.js?v=4"></script>
+  <script src="../assets/js/ui.js?v=2"></script>
+  <script>
+    (function () {
+      var p = KP.data;
+      var t = p.tabungan;
+      var targetsEl = document.getElementById('targets');
+      var autoInput = document.getElementById('auto');
+      var persenLabel = document.getElementById('persen-label');
+      var chips = KP.ui.qsa('#persen-chips .chip');
+
+      function pendapatanPekan() {
+        var total = KP.pembukuan().pendapatan;
+        if (!total && KP.mode === 'contoh') total = 4500000;
+        return total;
+      }
+
+      function renderTargets() {
+        if (!t.targets.length) {
+          targetsEl.innerHTML =
+            '<div class="empty">' +
+              '<svg class="icon" aria-hidden="true"><use href="#ic-tabungan"></use></svg>' +
+              '<strong>Belum ada target tabungan</strong>' +
+              '<p>Buat cadangan usaha pertama. Sebagian pendapatan proyek bisa disisihkan otomatis ke sana.</p>' +
+              '<button class="btn btn--soft" id="buat-pertama">Buat target pertama</button>' +
+            '</div>';
+          var pertama = document.getElementById('buat-pertama');
+          if (pertama) pertama.addEventListener('click', bukaBuat);
+          return;
+        }
+
+        targetsEl.innerHTML = t.targets.map(function (target, idx) {
+          var pct = target.target > 0 ? Math.min(100, Math.round(target.terkumpul / target.target * 100)) : 0;
+          var sisa = Math.max(0, target.target - target.terkumpul);
+          return '<section class="card">' +
+            '<div class="row">' +
+              '<div class="row row--start" style="gap:8px">' +
+                '<svg class="icon" aria-hidden="true"><use href="#ic-shield"></use></svg>' +
+                '<strong>' + target.nama + '</strong>' +
+              '</div>' +
+              '<span class="pill pill--green">' + pct + '%</span>' +
+            '</div>' +
+            '<p class="saldo-amount" style="font-size:34px;letter-spacing:-1px;margin:8px 0 0">' +
+              KP.rupiah(target.terkumpul) + '</p>' +
+            '<p class="sub">dari target ' + KP.rupiah(target.target) + '</p>' +
+            '<div class="progress" style="margin:12px 0 8px">' +
+              '<span style="width:' + pct + '%"></span>' +
+            '</div>' +
+            '<p class="small">Sisa ' + KP.rupiah(sisa) + '</p>' +
+            '<div class="btn-row" style="margin-top:14px">' +
+              '<button class="btn btn--soft btn--sm" data-setor="' + idx + '" style="width:100%">' +
+                '<svg class="icon" aria-hidden="true"><use href="#ic-plus"></use></svg> Tambah' +
+              '</button>' +
+              '<button class="btn btn--soft btn--sm" data-pakai="' + idx + '" style="width:100%">Pakai dana</button>' +
+            '</div>' +
+          '</section>';
+        }).join('');
+
+        KP.ui.qsa('[data-setor]').forEach(function (btn) {
+          btn.addEventListener('click', function () { bukaSetor(Number(btn.dataset.setor)); });
+        });
+        KP.ui.qsa('[data-pakai]').forEach(function (btn) {
+          btn.addEventListener('click', function () { bukaPakai(Number(btn.dataset.pakai)); });
+        });
+      }
+
+      function syncAuto() {
+        autoInput.checked = !!t.auto;
+        persenLabel.textContent = t.persen + '%';
+        chips.forEach(function (c) {
+          var on = Number(c.dataset.p) === Number(t.persen);
+          c.classList.toggle('active', on && t.auto);
+          c.disabled = !t.auto;
+          c.style.opacity = t.auto ? '1' : '.5';
+        });
+      }
+
+      function renderEstimasi() {
+        var el = document.getElementById('estimasi');
+        if (!t.targets.length) {
+          el.textContent = 'Buat target dulu agar perkiraan tercapai bisa dihitung.';
+          return;
+        }
+        if (!t.auto) {
+          el.textContent = 'Penyisihan otomatis sedang mati. Nyalakan agar sebagian pendapatan langsung ditabung.';
+          return;
+        }
+        var utama = t.targets[0];
+        var perPekan = Math.round(pendapatanPekan() * t.persen / 100);
+        if (!perPekan) {
+          el.textContent = 'Perkiraan muncul setelah ada pendapatan proyek yang dicatat.';
+          return;
+        }
+        var sisa = Math.max(0, utama.target - utama.terkumpul);
+        if (sisa === 0) {
+          el.textContent = 'Target ' + utama.nama + ' sudah tercapai. Buat target baru untuk melanjutkan.';
+          return;
+        }
+        var pekan = Math.ceil(sisa / perPekan);
+        var bulan = Math.max(1, Math.round(pekan / 4.33));
+        el.textContent = 'Dengan ' + KP.rupiah(perPekan) + ' per pekan, target tercapai sekitar ' +
+          pekan + ' pekan (± ' + bulan + ' bulan).';
+      }
+
+      autoInput.addEventListener('change', function () {
+        t.auto = autoInput.checked;
+        KP.save();
+        syncAuto();
+        renderEstimasi();
+        KP.ui.toast(t.auto ? 'Penyisihan otomatis dinyalakan' : 'Penyisihan otomatis dimatikan');
+      });
+
+      chips.forEach(function (c) {
+        c.addEventListener('click', function () {
+          if (!t.auto) {
+            KP.ui.toast('Nyalakan penyisihan otomatis dulu');
+            return;
+          }
+          t.persen = Number(c.dataset.p);
+          KP.save();
+          syncAuto();
+          renderEstimasi();
+          KP.ui.toast('Sisihan otomatis diubah ke ' + t.persen + '%');
+        });
+      });
+
+      function bukaBuat() {
+        KP.ui.sheet({
+          title: 'Buat target baru',
+          desc: 'Pisahkan uang usaha dari uang pribadi sejak awal.',
+          body:
+            '<div class="field"><label for="nama-target">Nama target</label>' +
+            '<input class="input" id="nama-target" placeholder="Mis. Beli bahan proyek berikutnya"></div>' +
+            '<div class="field"><label for="nominal-target">Nominal target (Rp)</label>' +
+            '<input class="input" id="nominal-target" inputmode="numeric" placeholder="3000000"></div>',
+          primary: 'Simpan target',
+          secondary: 'Batal',
+          onPrimary: function (overlay, close) {
+            var nama = overlay.querySelector('#nama-target').value.trim();
+            var nominal = Number(overlay.querySelector('#nominal-target').value.replace(/\D/g, ''));
+            if (nama.length < 2) {
+              KP.ui.toast('Isi nama target dulu');
+              return;
+            }
+            if (!nominal || nominal < 10000) {
+              KP.ui.toast('Nominal target minimal Rp10.000');
+              return;
+            }
+            t.targets.push({ id: 't' + Date.now(), nama: nama, target: nominal, terkumpul: 0 });
+            KP.save();
+            renderTargets();
+            renderEstimasi();
+            close();
+            KP.ui.toast('Target "' + nama + '" dibuat');
+          },
+          onMount: function (overlay) {
+            KP.ui.digitsOnly(overlay.querySelector('#nominal-target'));
+          }
+        });
+      }
+
+      function bukaSetor(idx) {
+        var target = t.targets[idx];
+        KP.ui.sheet({
+          title: 'Tambah tabungan',
+          desc: 'Catat uang yang disisihkan ke ' + target.nama + '.',
+          body:
+            '<div class="field"><label for="nominal-setor">Nominal (Rp)</label>' +
+            '<input class="input" id="nominal-setor" inputmode="numeric" placeholder="100000"></div>',
+          primary: 'Simpan',
+          secondary: 'Batal',
+          onMount: function (overlay) {
+            KP.ui.digitsOnly(overlay.querySelector('#nominal-setor'));
+          },
+          onPrimary: function (overlay, close) {
+            var nominal = Number(overlay.querySelector('#nominal-setor').value.replace(/\D/g, ''));
+            if (!nominal || nominal < 1000) {
+              KP.ui.toast('Nominal minimal Rp1.000');
+              return;
+            }
+            target.terkumpul += nominal;
+            KP.catatTransaksi('pemberi', 'keluar', 'Tabungan ke ' + target.nama, nominal, { tabungan: true });
+            KP.save();
+            close();
+            renderTargets();
+            renderEstimasi();
+            KP.ui.toast(KP.rupiah(nominal) + ' dicatat ke ' + target.nama);
+          }
+        });
+      }
+
+      function bukaPakai(idx) {
+        var target = t.targets[idx];
+        if (target.terkumpul <= 0) {
+          KP.ui.toast('Belum ada dana di target ini');
+          return;
+        }
+        KP.ui.sheet({
+          title: 'Pakai dana tabungan',
+          desc: 'Dana kembali ke saldo dompet. Sisa tabungan ' + KP.rupiah(target.terkumpul) + '.',
+          body:
+            '<div class="field"><label for="nominal-pakai">Nominal (Rp)</label>' +
+            '<input class="input" id="nominal-pakai" inputmode="numeric" placeholder="100000"></div>',
+          primary: 'Pakai dana',
+          secondary: 'Batal',
+          onMount: function (overlay) {
+            KP.ui.digitsOnly(overlay.querySelector('#nominal-pakai'));
+          },
+          onPrimary: function (overlay, close) {
+            var nominal = Number(overlay.querySelector('#nominal-pakai').value.replace(/\D/g, ''));
+            if (!nominal || nominal < 1000) {
+              KP.ui.toast('Nominal minimal Rp1.000');
+              return;
+            }
+            if (nominal > target.terkumpul) {
+              KP.ui.toast('Dana tabungan tidak cukup');
+              return;
+            }
+            target.terkumpul -= nominal;
+            p.saldo += nominal;
+            KP.catatTransaksi('pemberi', 'masuk', 'Pakai tabungan ' + target.nama, nominal, { tabungan: true });
+            KP.save();
+            close();
+            renderTargets();
+            renderEstimasi();
+            KP.ui.toast(KP.rupiah(nominal) + ' masuk kembali ke saldo');
+          }
+        });
+      }
+
+      document.getElementById('buat').addEventListener('click', bukaBuat);
+
+      renderTargets();
+      syncAuto();
+      renderEstimasi();
+    })();
+  </script>
+</body>
+</html>

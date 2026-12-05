@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1F7A4D">
+  <title>KuliPay — Dompet dan Upah Pekerja Harian</title>
+  <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/style.css?v=3">
+</head>
+<body data-role="pekerja">
+  <div class="app">
+    <main class="screen landing">
+      <div class="auth-head">
+        <img src="assets/img/logo.svg" alt="Logo KuliPay">
+        <h1>KuliPay</h1>
+        <p>Dompet, tabungan, dan catatan upah untuk pekerja harian</p>
+      </div>
+
+      <div class="stack" style="margin-top:4px">
+        <a class="landing-card" href="pekerja/index.html">
+          <span class="avatar">
+            <svg class="icon" aria-hidden="true"><use href="#ic-user"></use></svg>
+          </span>
+          <span class="grow">
+            <strong>Saya pekerja</strong>
+            <span class="sub">Terima upah, menabung, dan kirim uang</span>
+          </span>
+          <svg class="icon" aria-hidden="true"><use href="#ic-right"></use></svg>
+        </a>
+
+        <a class="landing-card" href="pemberi-kerja/index.html">
+          <span class="avatar">
+            <svg class="icon" aria-hidden="true"><use href="#ic-users"></use></svg>
+          </span>
+          <span class="grow">
+            <strong>Saya pemberi kerja</strong>
+            <span class="sub">Catat hari kerja, bayar upah, dan pembukuan usaha</span>
+          </span>
+          <svg class="icon" aria-hidden="true"><use href="#ic-right"></use></svg>
+        </a>
+      </div>
+
+      <p class="small center" id="sumber-data" style="margin-top:16px"></p>
+
+      <div class="landing-links">
+        <button class="link-btn" id="panduan">Panduan</button>
+        <span class="landing-dot" aria-hidden="true">·</span>
+        <button class="link-btn" id="data-laporan">Data laporan</button>
+        <span class="landing-dot" aria-hidden="true">·</span>
+        <button class="link-btn" id="reset-data">Atur ulang data</button>
+      </div>
+
+      <p class="auth-foot">KuliPay v1.0 · data tersimpan di perangkat ini</p>
+    </main>
+  </div>
+
+  <script src="assets/js/store.js?v=4"></script>
+  <script src="assets/js/ui.js?v=2"></script>
+  <script>
+    (function () {
+      var sumber = document.getElementById('sumber-data');
+
+      function render() {
+        sumber.textContent = KP.mode === 'contoh'
+          ? 'Data laporan pekan 7–13 November 2026'
+          : 'Data milikmu tersimpan di perangkat ini';
+      }
+
+      document.getElementById('panduan').addEventListener('click', function () {
+        var langkah = [
+          'Pilih <strong>Saya pekerja</strong> atau <strong>Saya pemberi kerja</strong>.',
+          'Daftar dengan nomor HP. Kode OTP dikirim ke nomor tersebut.',
+          'Pemberi kerja menambahkan pekerja dengan nomor HP yang sama agar akun terhubung.',
+          'Tandai hari kerja di menu <strong>Jadwal Kerja</strong>. Upah dihitung otomatis.',
+          'Buka <strong>Bayar Upah</strong>, pilih pekerja, periksa rincian, lalu masukkan PIN.',
+          'Pekerja membuka <strong>Terima Upah</strong>, memeriksa tanggal dan nominal, lalu menekan <strong>Cocok</strong>.',
+          'Saldo dan tabungan pekerja bertambah. Bukti pembayaran tersimpan di Riwayat.'
+        ];
+        KP.ui.sheet({
+          title: 'Panduan KuliPay',
+          desc: 'Alur singkat dari pendaftaran sampai upah diterima.',
+          body: '<ol class="guide-list">' + langkah.map(function (t) {
+            return '<li><span>' + t + '</span></li>';
+          }).join('') + '</ol>',
+          secondary: 'Tutup'
+        });
+      });
+
+      document.getElementById('data-laporan').addEventListener('click', function () {
+        var aktif = KP.mode === 'contoh';
+        KP.ui.sheet({
+          title: aktif ? 'Kembali ke data sendiri' : 'Tampilkan data laporan',
+          desc: aktif
+            ? 'Data laporan akan diganti dengan data kosong. Pemberi kerja mendapat saldo awal Rp3.000.000.'
+            : 'Data laporan berisi catatan pekan 7–13 November 2026. Data saat ini akan diganti.',
+          body: '<div class="notice"><svg class="icon" aria-hidden="true"><use href="#ic-info"></use></svg>' +
+            '<span>Kedua aplikasi memakai sumber data yang sama. Perubahan berlaku di tab pekerja dan pemberi kerja.</span></div>',
+          primary: aktif ? 'Gunakan data sendiri' : 'Gunakan data laporan',
+          secondary: 'Batal',
+          onPrimary: function (overlay, close) {
+            close();
+            KP.setMode(aktif ? 'kosong' : 'contoh');
+            render();
+            KP.ui.toast(aktif ? 'Data sendiri aktif' : 'Data laporan aktif');
+          }
+        });
+      });
+
+      document.getElementById('reset-data').addEventListener('click', function () {
+        KP.ui.sheet({
+          title: 'Atur ulang data?',
+          desc: KP.mode === 'kosong'
+            ? 'Kembali ke kondisi awal: belum ada pekerja, hari kerja, upah, atau transaksi. Saldo awal pemberi kerja Rp3.000.000.'
+            : 'Kembali ke data laporan pekan 7–13 November 2026.',
+          body: '<div class="notice notice--red"><svg class="icon" aria-hidden="true"><use href="#ic-alert"></use></svg>' +
+            '<span>Semua perubahan akan hilang. Tindakan ini tidak bisa dibatalkan.</span></div>',
+          primary: 'Ya, atur ulang',
+          secondary: 'Batal',
+          onPrimary: function (overlay, close) {
+            close();
+            KP.reset();
+            render();
+            KP.ui.toast('Data sudah diatur ulang');
+          }
+        });
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

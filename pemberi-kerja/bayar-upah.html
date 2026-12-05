@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1F7A4D">
+  <title>Bayar Upah — KuliPay Pemberi Kerja</title>
+  <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/css/style.css?v=3">
+</head>
+<body data-role="pemberi">
+  <div class="app">
+    <header class="appbar" data-title="Bayar Upah" data-back="beranda.html" data-role="Pemberi kerja"></header>
+
+    <main class="screen" id="content"></main>
+
+    <nav class="tabbar" data-active="beranda"></nav>
+  </div>
+
+  <script src="../assets/js/store.js?v=4"></script>
+  <script src="../assets/js/ui.js?v=2"></script>
+  <script>
+    (function () {
+      var p = KP.data;
+      var content = document.getElementById('content');
+      var metode = 'saldo';
+      var dipilih = {};
+      var sedangProses = false;
+      var lastTx = null;
+      var lastDaftar = [];
+      var lastDraft = null;
+
+      function terhubung(w) {
+        if (KP.mode !== 'kosong') return true;
+        return !!KP.state.pekerja.terdaftar &&
+          KP.normHp(KP.state.pekerja.hp) === KP.normHp(w.hp);
+      }
+
+      function pilihan() {
+        return p.pekerja.filter(function (w) {
+          return !w.dibayar && KP.upahPekerja(w) > 0 && dipilih[w.id];
+        });
+      }
+
+      function hitung() {
+        var daftar = pilihan();
+        var totalUpah = daftar.reduce(function (s, w) { return s + KP.upahPekerja(w); }, 0);
+        var biaya = KP.biayaMetode(metode, daftar.length);
+        var total = totalUpah + biaya;
+        var belumTerhubung = daftar.filter(function (w) { return !terhubung(w); });
+        return {
+          daftar: daftar,
+          totalUpah: totalUpah,
+          biaya: biaya,
+          total: total,
+          metode: metode,
+          belumTerhubung: belumTerhubung,
+          saldoSetelah: p.saldo - total,
+          cukup: total <= p.saldo
+        };
+      }
+
+      function valid(d) {
+        return d.daftar.length > 0 && d.total > 0 && d.cukup &&
+          !(metode === 'saldo' && d.belumTerhubung.length > 0);
+      }
+
+      function labelMetode(m) {
+        return KP.metodeLabel(m);
+      }
+
+      function biayaTeks(m) {
+        if (m === 'bank') return 'Rp2.500 per pekerja';
+        if (m === 'tunai') return 'Rp2.000 per pekerja';
+        return 'Gratis';
+      }
+
+      function ikonMetode(m) {
+        return m === 'bank' ? 'bank' : m === 'tunai' ? 'pin' : 'wallet';
+      }
+
+      function waLink(w) {
+        var nomor = '62' + KP.normHp(w.hp).replace(/^0/, '');
+        var teks = 'Halo ' + w.nama + ', saya sudah mencatat hari kerjamu di KuliPay. ' +
+          'Daftar dengan nomor HP ini agar upah bisa dikirim dan kamu bisa mengonfirmasi.';
+        return 'https://wa.me/' + nomor + '?text=' + encodeURIComponent(teks);
+      }
+
+      function ringkasanAtas() {
+        var totalPekan = KP.totalUpahPekan();
+        var sudah = p.pekerja.filter(function (w) { return w.dibayar; })
+          .reduce(function (s, w) {
+            return s + (Number(w.dibayarTotal) || KP.upahPekerja(w));
+          }, 0);
+        var sisa = Math.max(0, totalPekan - sudah);
+        return '<section class="card card--green-soft">' +
+          '<p class="small">' + KP.pekanLabel() + '</p>' +
+          '<div class="summary-grid">' +
+            '<div class="summary-cell"><small>Total upah</small><b>' + KP.rupiah(totalPekan) + '</b></div>' +
+            '<div class="summary-cell"><small>Sudah dibayar</small><b class="money-green">' + KP.rupiah(sudah) + '</b></div>' +
+            '<div class="summary-cell"><small>Sisa</small><b>' + KP.rupiah(sisa) + '</b></div>' +
+          '</div>' +
+        '</section>';
+      }
+
+      function barisPekerja(w) {
+        var upah = KP.upahPekerja(w);
+        var hari = KP.hariKerja(w);
+
+        if (w.dibayar) {
+          var label = w.diterima ? 'Diterima' : 'Dikirim';
+          var cls = w.diterima ? 'pill--green' : 'pill--brown';
+          return '<div class="pick-row pick-row--paid">' +
+            '<span class="tick"><svg class="icon" aria-hidden="true"><use href="#ic-check"></use></svg></span>' +
+            '<span class="grow"><strong>' + w.nama + '</strong>' +
+              '<span class="sub">' + hari + ' hari · ' + KP.rupiah(upah) + '</span></span>' +
+            '<span class="pill ' + cls + '">' + label + '</span>' +
+          '</div>';
+        }
+
+        if (upah === 0) {
+          return '<div class="pick-row pick-row--off">' +
+            '<span class="tick tick--off"><svg class="icon" aria-hidden="true"><use href="#ic-check"></use></svg></span>' +
+            '<span class="grow"><strong>' + w.nama + '</strong>' +
+              '<span class="sub">Belum ada hari kerja</span></span>' +
+            '<span class="amount">' + KP.rupiah(0) + '</span>' +
+          '</div>';
+        }
+
+        var linked = terhubung(w);
+        var badge = KP.mode === 'kosong'
+          ? (linked
+              ? '<span class="pill pill--green" style="margin-top:5px">Terhubung</span>'
+              : '<span class="pill pill--brown" style="margin-top:5px">Belum terhubung</span>')
+          : '';
+
+        return '<div class="pick-row">' +
+          '<button class="pick-main" data-pilih="' + w.id + '" aria-pressed="' + (dipilih[w.id] ? 'true' : 'false') + '">' +
+            '<span class="pick-check"><svg class="icon" aria-hidden="true"><use href="#ic-check"></use></svg></span>' +
+            '<span class="grow"><strong>' + w.nama + '</strong>' +
+              '<span class="sub">' + hari + ' hari × ' + KP.rupiah(w.tarif) + '</span>' +
+              badge +
+            '</span>' +
+            '<span class="amount">' + KP.rupiah(upah) + '</span>' +
+          '</button>' +
+          (KP.mode === 'kosong' && !linked
+            ? '<a class="link-btn" href="' + waLink(w) + '" target="_blank" rel="noopener" ' +
+              'aria-label="Ajak ' + w.nama + ' lewat WhatsApp">Ajak</a>'
+            : '') +
+        '</div>';
+      }
+
+      function render() {
+        if (!p.pekerja.length) {
+          content.innerHTML =
+            '<div class="empty">' +
+              '<svg class="icon" aria-hidden="true"><use href="#ic-users"></use></svg>' +
+              '<strong>Belum ada pekerja</strong>' +
+              '<p>Tambahkan pekerja di Jadwal Kerja dulu. Setelah hari kerja dicatat, upah bisa dibayar di sini.</p>' +
+              '<a class="btn btn--soft" href="jadwal.html">Buka Jadwal Kerja</a>' +
+            '</div>';
+          return;
+        }
+
+        if (KP.totalUpahPekan() === 0) {
+          content.innerHTML =
+            '<div class="empty">' +
+              '<svg class="icon" aria-hidden="true"><use href="#ic-calendar"></use></svg>' +
+              '<strong>Belum ada hari kerja</strong>' +
+              '<p>Upah dihitung dari hari kerja yang ditandai. Tandai dulu hari masuk pekerja pekan ini.</p>' +
+              '<a class="btn btn--soft" href="jadwal.html">Tandai hari kerja</a>' +
+            '</div>';
+          return;
+        }
+
+        var belum = p.pekerja.filter(function (w) { return !w.dibayar && KP.upahPekerja(w) > 0; });
+        belum.forEach(function (w) {
+          if (dipilih[w.id] === undefined) dipilih[w.id] = true;
+        });
+        var semuaDibayar = belum.length === 0;
+
+        content.innerHTML =
+          ringkasanAtas() +
+
+          (semuaDibayar
+            ? '<div class="notice notice--green">' +
+                '<svg class="icon" aria-hidden="true"><use href="#ic-check"></use></svg>' +
+                '<span><strong>Semua upah pekan ini sudah dibayar.</strong> Bukti pembayaran tersimpan di Pembukuan Usaha dan Riwayat.</span>' +
+              '</div>'
+            : '') +
+
+          '<div class="row">' +
+            '<span class="label">Pilih pekerja</span>' +
+            (semuaDibayar ? '' : '<button class="link-btn" id="pilih-semua">Batalkan semua</button>') +
+          '</div>' +
+
+          '<section class="card" style="padding:4px 18px">' +
+            p.pekerja.map(barisPekerja).join('') +
+          '</section>' +
+
+          (semuaDibayar
+            ? '<div class="stack">' +
+                '<a class="btn btn--primary" href="pembukuan.html">Lihat Pembukuan</a>' +
+                '<a class="btn btn--soft" href="beranda.html">Kembali ke Beranda</a>' +
+              '</div>'
+            : '<section class="card">' +
+                '<div class="kv">' +
+                  '<div class="kv-row"><span>Total upah</span><span id="r-upah">Rp0</span></div>' +
+                  '<div class="kv-row"><span>Biaya · <span id="r-metode">Saldo KuliPay</span></span><span id="r-biaya">Gratis</span></div>' +
+                  '<div class="kv-row kv-row--total"><span>Total bayar</span><span id="r-total">Rp0</span></div>' +
+                  '<div class="kv-row"><span>Saldo dompet</span><span>' + KP.rupiah(p.saldo) + '</span></div>' +
+                  '<div class="kv-row"><span>Sisa setelah bayar</span><span id="r-sisa">' + KP.rupiah(p.saldo) + '</span></div>' +
+                '</div>' +
+              '</section>' +
+
+              '<p class="h3">Metode pembayaran</p>' +
+              '<div class="method-list" id="metode-list">' +
+                ['saldo', 'bank', 'tunai'].map(function (m) {
+                  var aktif = metode === m;
+                  return '<button class="method' + (aktif ? ' active' : '') + '" data-metode="' + m + '" ' +
+                    'aria-pressed="' + aktif + '">' +
+                    '<span class="method-icon"><svg class="icon" aria-hidden="true"><use href="#ic-' + ikonMetode(m) + '"></use></svg></span>' +
+                    '<span class="grow"><strong>' + labelMetode(m) + '</strong>' +
+                      '<span class="sub">' +
+                        (m === 'saldo'
+                          ? 'Langsung masuk dompet pekerja · Gratis'
+                          : m === 'bank'
+                            ? 'Transfer dari rekening bank · ' + biayaTeks(m)
+                            : 'Setor tunai di agen terdekat · ' + biayaTeks(m)) +
+                      '</span></span>' +
+                    '<span class="method-mark"><svg class="icon" aria-hidden="true"><use href="#ic-check"></use></svg></span>' +
+                  '</button>';
+                }).join('') +
+              '</div>' +
+
+              '<div id="notice"></div>' +
+
+              '<button class="btn btn--primary" id="tinjau">Tinjau pembayaran</button>' +
+              '<p class="footer-note">Upah dihitung dari hari kerja yang ditandai. Periksa rincian sebelum membayar.</p>');
+
+        KP.ui.qsa('[data-pilih]').forEach(function (row) {
+          row.addEventListener('click', function () {
+            var id = row.dataset.pilih;
+            dipilih[id] = !dipilih[id];
+            update();
+          });
+        });
+
+        var pilihSemua = document.getElementById('pilih-semua');
+        if (pilihSemua) pilihSemua.addEventListener('click', function () {
+          var semuaTerpilih = belum.every(function (w) { return dipilih[w.id]; });
+          belum.forEach(function (w) { dipilih[w.id] = !semuaTerpilih; });
+          update();
+        });
+
+        KP.ui.qsa('[data-metode]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            metode = btn.dataset.metode;
+            update();
+          });
+        });
+
+        var tinjau = document.getElementById('tinjau');
+        if (tinjau) tinjau.addEventListener('click', function () {
+          var d = hitung();
+          if (!d.daftar.length) {
+            KP.ui.toast('Pilih pekerja yang akan dibayar');
+            return;
+          }
+          if (!d.cukup) {
+            KP.ui.toast('Saldo tidak cukup. Isi saldo dulu.');
+            return;
+          }
+          if (metode === 'saldo' && d.belumTerhubung.length) {
+            KP.ui.toast('Pekerja belum terhubung. Pilih transfer bank atau tunai.');
+            return;
+          }
+          renderTinjau();
+        });
+
+        if (!semuaDibayar) update();
+      }
+
+      function update() {
+        var d = hitung();
+        var totalEl = document.getElementById('r-upah');
+        if (!totalEl) return;
+
+        totalEl.textContent = KP.rupiah(d.totalUpah);
+        document.getElementById('r-metode').textContent = labelMetode(metode);
+        document.getElementById('r-biaya').textContent = d.biaya ? KP.rupiah(d.biaya) : 'Gratis';
+        document.getElementById('r-total').textContent = KP.rupiah(d.total);
+
+        var sisa = document.getElementById('r-sisa');
+        sisa.textContent = KP.rupiah(d.saldoSetelah);
+        sisa.className = d.saldoSetelah < 0 ? 'money-red' : '';
+
+        KP.ui.qsa('[data-pilih]').forEach(function (row) {
+          var on = !!dipilih[row.dataset.pilih];
+          row.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+
+        KP.ui.qsa('[data-metode]').forEach(function (btn) {
+          var on = btn.dataset.metode === metode;
+          btn.classList.toggle('active', on);
+          btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+
+        var pilihSemua = document.getElementById('pilih-semua');
+        if (pilihSemua) {
+          var belum = p.pekerja.filter(function (w) { return !w.dibayar && KP.upahPekerja(w) > 0; });
+          var semua = belum.length > 0 && belum.every(function (w) { return dipilih[w.id]; });
+          pilihSemua.textContent = semua ? 'Batalkan semua' : 'Pilih semua';
+        }
+
+        var notice = document.getElementById('notice');
+        if (metode === 'saldo' && d.belumTerhubung.length) {
+          notice.innerHTML = '<div class="notice notice--red">' +
+            '<svg class="icon" aria-hidden="true"><use href="#ic-alert"></use></svg>' +
+            '<span><strong>' + d.belumTerhubung.map(function (w) { return w.nama; }).join(', ') +
+            ' belum terhubung ke akun KuliPay.</strong> Pilih Transfer bank atau Tunai via agen, ' +
+            'atau ajak mereka mendaftar dengan nomor HP yang sama.</span></div>';
+        } else if (!d.cukup) {
+          notice.innerHTML = '<div class="notice notice--red">' +
+            '<svg class="icon" aria-hidden="true"><use href="#ic-alert"></use></svg>' +
+            '<span><strong>Saldo kurang ' + KP.rupiah(Math.abs(d.saldoSetelah)) + '.</strong> ' +
+            'Isi saldo dulu di agen terdekat, lalu kembali ke halaman ini.</span></div>' +
+            '<a class="btn btn--soft" href="agen.html" style="margin-top:10px">' +
+            '<svg class="icon" aria-hidden="true"><use href="#ic-wallet"></use></svg> Isi saldo</a>';
+        } else if (metode !== 'saldo' && d.daftar.length) {
+          notice.innerHTML = '<div class="notice">' +
+            '<svg class="icon" aria-hidden="true"><use href="#ic-info"></use></svg>' +
+            '<span>Biaya metode ditanggung pemberi kerja. Upah yang diterima pekerja tetap ' +
+            KP.rupiah(d.totalUpah) + '.</span></div>';
+        } else {
+          notice.innerHTML = '';
+        }
+
+        var tombol = document.getElementById('tinjau');
+        if (tombol) tombol.disabled = !valid(d);
+      }
+
+      function renderTinjau() {
+        var d = hitung();
+        if (!valid(d)) {
+          KP.ui.toast('Periksa pilihan dan saldo dulu');
+          return;
+        }
+
+        content.innerHTML =
+          '<button class="link-btn" id="kembali" style="align-self:flex-start">← Ubah pilihan</button>' +
+          '<p class="h2">Tinjau pembayaran</p>' +
+          '<p class="sub">Periksa penerima, nominal, dan metode sebelum memasukkan PIN.</p>' +
+
+          '<section class="card card--green-soft center">' +
+            '<p class="small">Total dibayar</p>' +
+            '<p class="saldo-amount" style="font-size:36px;letter-spacing:-1.2px;margin:4px 0 2px">' +
+              KP.rupiah(d.total) + '</p>' +
+            '<p class="sub">' + d.daftar.length + ' pekerja · ' + labelMetode(metode) + '</p>' +
+          '</section>' +
+
+          '<section class="card">' +
+            '<p class="h3">Penerima</p>' +
+            '<div class="kv" style="margin-top:4px">' +
+              d.daftar.map(function (w) {
+                return '<div class="kv-row"><span>' + w.nama + '<br>' +
+                  '<span class="small">' + KP.hariKerja(w) + ' hari × ' + KP.rupiah(w.tarif) + '</span></span>' +
+                  '<span>' + KP.rupiah(KP.upahPekerja(w)) + '</span></div>';
+              }).join('') +
+            '</div>' +
+          '</section>' +
+
+          '<section class="card">' +
+            '<div class="kv">' +
+              '<div class="kv-row"><span>Total upah</span><span>' + KP.rupiah(d.totalUpah) + '</span></div>' +
+              '<div class="kv-row"><span>Biaya</span><span>' + (d.biaya ? KP.rupiah(d.biaya) : 'Gratis') + '</span></div>' +
+              '<div class="kv-row kv-row--total"><span>Total bayar</span><span>' + KP.rupiah(d.total) + '</span></div>' +
+              '<div class="kv-row"><span>Saldo sekarang</span><span>' + KP.rupiah(p.saldo) + '</span></div>' +
+              '<div class="kv-row"><span>Saldo setelah bayar</span><span>' + KP.rupiah(d.saldoSetelah) + '</span></div>' +
+            '</div>' +
+          '</section>' +
+
+          '<div class="field">' +
+            '<label for="catatan">Catatan untuk pekerja (opsional)</label>' +
+            '<textarea class="input" id="catatan" maxlength="120" ' +
+              'placeholder="Misalnya: upah pekan ini, terima kasih."></textarea>' +
+          '</div>' +
+
+          '<label class="check-row">' +
+            '<input type="checkbox" id="setuju">' +
+            '<span>Saya sudah memeriksa hari kerja dan nominal setiap pekerja.</span>' +
+          '</label>' +
+
+          '<div class="notice">' +
+            '<svg class="icon" aria-hidden="true"><use href="#ic-shield"></use></svg>' +
+            '<span>Setelah PIN dikonfirmasi, upah langsung dikirim. Pekerja akan memeriksa dan menekan <strong>Cocok</strong>.</span>' +
+          '</div>' +
+
+          '<button class="btn btn--primary" id="bayar" disabled>' +
+            '<svg class="icon" aria-hidden="true"><use href="#ic-lock"></use></svg> Bayar dengan PIN' +
+          '</button>' +
+          '<button class="btn btn--soft" id="kembali2">Ubah pilihan</button>';
+
+        var setuju = document.getElementById('setuju');
+        var bayarBtn = document.getElementById('bayar');
+        setuju.addEventListener('change', function () {
+          bayarBtn.disabled = !setuju.checked;
+        });
+
+        document.getElementById('kembali').addEventListener('click', render);
+        document.getElementById('kembali2').addEventListener('click', render);
+
+        bayarBtn.addEventListener('click', function () {
+          if (!setuju.checked) {
+            KP.ui.toast('Centang konfirmasi pemeriksaan dulu');
+            return;
+          }
+          if (sedangProses) return;
+          KP.ui.pin({
+            title: 'PIN pembayaran upah',
+            desc: 'Bayar ' + KP.rupiah(d.total) + ' ke ' + d.daftar.length + ' pekerja melalui ' +
+              labelMetode(metode) + '.',
+            onSuccess: function () {
+              prosesBayar(d, document.getElementById('catatan').value.trim());
+            }
+          });
+        });
+      }
+
+      function prosesBayar(d, catatan) {
+        if (sedangProses) return;
+        sedangProses = true;
+        KP.ui.proses('Memproses pembayaran…', function () {
+          var now = new Date();
+          var ref = 'UPH-' + String(now.getTime()).slice(-8);
+          var daftar = d.daftar;
+
+          daftar.forEach(function (w) {
+            w.dibayar = true;
+            w.diterima = false;
+            w.dibayarTotal = KP.upahPekerja(w);
+            w.dibayarPada = now.toISOString();
+            w.dibayarHari = KP.hariKerja(w);
+            w.dibayarTarif = Number(w.tarif) || 0;
+            w.metode = metode;
+            w.catatan = catatan;
+            w.ref = ref;
+          });
+
+          if (KP.mode === 'contoh') {
+            var wSaya = p.pekerja.filter(function (w) {
+              return KP.normHp(w.hp) === KP.normHp(KP.state.pekerja.hp);
+            })[0];
+            if (wSaya && wSaya.dibayar) {
+              var uu = KP.state.pekerja.upah;
+              uu.status = 'dibayar';
+              uu.dibayarPada = now.toISOString();
+              uu.metode = metode;
+              uu.catatan = catatan;
+              uu.dibayarTotal = wSaya.dibayarTotal;
+              uu.ref = ref;
+              uu.hari = KP.hariKerja(wSaya);
+              uu.tarif = Number(wSaya.tarif) || 0;
+              uu.nominal = KP.upahPekerja(wSaya);
+            }
+          }
+
+          p.saldo -= d.total;
+
+          lastTx = KP.catatTransaksi('pemberi', 'keluar',
+            'Bayar upah ' + daftar.length + ' pekerja', d.total, {
+              ref: ref,
+              upah: d.totalUpah,
+              biaya: d.biaya,
+              metode: labelMetode(metode),
+              penerima: daftar.map(function (w) { return w.nama; }).join(', '),
+              jumlahPekerja: daftar.length,
+              status: 'Dikirim',
+              catatan: catatan
+            });
+
+          lastDaftar = daftar.slice();
+          lastDraft = d;
+          sedangProses = false;
+          KP.save();
+          KP.ui.toast('Upah terkirim');
+          renderSukses(d, lastTx);
+        });
+      }
+
+      function teksBukti(d, tx) {
+        return 'KuliPay · ' + (tx.ref || '') + '\n' +
+          'Pembayaran upah\n' +
+          KP.rupiah(d.total) + '\n' +
+          'Metode: ' + labelMetode(d.metode || metode) + '\n' +
+          d.daftar.map(function (w) {
+            return w.nama + ': ' + KP.rupiah(w.dibayarTotal || KP.upahPekerja(w));
+          }).join('\n') + '\n' +
+          (tx.iso ? KP.waktu(tx.iso) : '');
+      }
+
+      function renderSukses(d, tx) {
+        var masihAda = p.pekerja.some(function (w) { return !w.dibayar && KP.upahPekerja(w) > 0; });
+        content.innerHTML =
+          '<div class="hero">' +
+            '<div class="hero-check"><svg class="icon" aria-hidden="true"><use href="#ic-check"></use></svg></div>' +
+            '<h2>Upah terkirim</h2>' +
+            '<p>' + d.daftar.length + ' pekerja menerima upah pekan ini.</p>' +
+          '</div>' +
+
+          '<section class="card center">' +
+            '<p class="small">Total dibayar</p>' +
+            '<p class="saldo-amount" style="font-size:38px;letter-spacing:-1.2px;margin:4px 0 2px">' +
+              KP.rupiah(d.total) + '</p>' +
+            '<p class="sub">' + d.daftar.length + ' pekerja · ' + labelMetode(d.metode) + '</p>' +
+          '</section>' +
+
+          '<section class="card">' +
+            '<div class="kv">' +
+              '<div class="kv-row"><span>Referensi</span><span>' + (tx.ref || '—') + '</span></div>' +
+              '<div class="kv-row"><span>Waktu</span><span>' + (tx.iso ? KP.waktu(tx.iso) : '—') + '</span></div>' +
+              '<div class="kv-row"><span>Metode</span><span>' + labelMetode(d.metode) + '</span></div>' +
+              '<div class="kv-row"><span>Total upah</span><span>' + KP.rupiah(d.totalUpah) + '</span></div>' +
+              '<div class="kv-row"><span>Biaya</span><span>' + (d.biaya ? KP.rupiah(d.biaya) : 'Gratis') + '</span></div>' +
+              '<div class="kv-row kv-row--total"><span>Saldo sekarang</span><span>' + KP.rupiah(p.saldo) + '</span></div>' +
+            '</div>' +
+          '</section>' +
+
+          '<section class="card">' +
+            '<p class="h3">Penerima</p>' +
+            '<div class="kv" style="margin-top:4px">' +
+              d.daftar.map(function (w) {
+                return '<div class="kv-row"><span>' + w.nama + '<br>' +
+                  '<span class="small">' + (w.dibayarHari || KP.hariKerja(w)) + ' hari · ' +
+                  KP.rupiah(w.dibayarTotal || KP.upahPekerja(w)) + '</span></span>' +
+                  '<span class="pill pill--brown">Dikirim</span></div>';
+              }).join('') +
+            '</div>' +
+          '</section>' +
+
+          '<section class="card">' +
+            '<p class="h3" style="margin-bottom:12px">Status pembayaran</p>' +
+            '<div class="timeline">' +
+              '<div class="tl done">' +
+                '<span class="tl-dot"><svg class="icon" aria-hidden="true"><use href="#ic-check"></use></svg></span>' +
+                '<div><strong>Upah dikirim</strong><span class="sub">' +
+                  (tx.iso ? KP.waktu(tx.iso) : 'Baru saja') + '</span></div>' +
+              '</div>' +
+              '<div class="tl current">' +
+                '<span class="tl-dot"><svg class="icon" aria-hidden="true"><use href="#ic-clock"></use></svg></span>' +
+                '<div><strong>Menunggu konfirmasi pekerja</strong>' +
+                  '<span class="sub">Pekerja memeriksa tanggal dan nominal.</span></div>' +
+              '</div>' +
+              '<div class="tl">' +
+                '<span class="tl-dot"><svg class="icon" aria-hidden="true"><use href="#ic-check"></use></svg></span>' +
+                '<div><strong>Diterima</strong>' +
+                  '<span class="sub">Status berubah setelah pekerja menekan Cocok.</span></div>' +
+              '</div>' +
+            '</div>' +
+          '</section>' +
+
+          '<div class="stack">' +
+            '<button class="btn btn--soft" id="lihat-struk">' +
+              '<svg class="icon" aria-hidden="true"><use href="#ic-receipt"></use></svg> Lihat bukti pembayaran</button>' +
+            '<button class="btn btn--soft" id="bagi-bukti">' +
+              '<svg class="icon" aria-hidden="true"><use href="#ic-chat"></use></svg> Bagikan bukti</button>' +
+            (masihAda
+              ? '<button class="btn btn--primary" id="bayar-lagi">Bayar pekerja lain</button>'
+              : '<a class="btn btn--primary" href="pembukuan.html">Lihat Pembukuan</a>') +
+            '<a class="btn btn--soft" href="beranda.html">Selesai</a>' +
+          '</div>' +
+          '<p class="footer-note">Bukti pembayaran juga tersimpan di Riwayat dan Pembukuan.</p>';
+
+        document.getElementById('lihat-struk').addEventListener('click', function () {
+          KP.ui.struk(tx);
+        });
+
+        document.getElementById('bagi-bukti').addEventListener('click', function () {
+          KP.ui.bagikan(teksBukti(d, tx), 'Bukti pembayaran upah');
+        });
+
+        var lagi = document.getElementById('bayar-lagi');
+        if (lagi) lagi.addEventListener('click', function () {
+          dipilih = {};
+          lastTx = null;
+          lastDaftar = [];
+          lastDraft = null;
+          render();
+        });
+      }
+
+      render();
+    })();
+  </script>
+</body>
+</html>

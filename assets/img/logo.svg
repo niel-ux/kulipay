@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="#1F7A4D" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Logo KuliPay">
+  <circle cx="32" cy="7" r="2.6" fill="#1F7A4D" stroke="none"/>
+  <path d="M32 9.5V16"/>
+  <path d="M11 45a21 21 0 0 1 42 0"/>
+  <path d="M7 45h50"/>
+</svg>
